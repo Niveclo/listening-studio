@@ -1,16 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue';
 import { useTheme } from 'vuetify';
 import {
-  AudioLines,
-  BookOpen,
-  Check,
+  ChartNoAxesColumn,
   ChevronDown,
-  ChevronRight,
   FolderOpen,
-  Headphones,
+  Keyboard,
   Languages,
-  Leaf,
   ListVideo,
   Moon,
   PanelLeftClose,
@@ -21,6 +17,8 @@ import {
   Play,
   RefreshCw,
   Repeat1,
+  RotateCcw,
+  RotateCw,
   Settings2,
   SkipBack,
   SkipForward,
@@ -28,7 +26,6 @@ import {
   Video,
   VideoOff,
   Volume2,
-  Wifi,
   X,
 } from '@lucide/vue';
 import type { Cue, Episode, Locale, SubtitleMode, ThemeMode } from './types';
@@ -37,6 +34,7 @@ import { parseSubtitles, formatTime } from './lib/subtitles';
 import { readStored, writeStored } from './lib/storage';
 import { usePlayer } from './composables/usePlayer';
 import { useSidebars } from './composables/useSidebars';
+import EpisodeList from './components/EpisodeList.vue';
 import TranscriptPanel from './components/TranscriptPanel.vue';
 import DictionaryDialog from './components/DictionaryDialog.vue';
 
@@ -90,7 +88,7 @@ const subtitleInput = ref<HTMLInputElement | null>(null);
 const videoInput = ref<HTMLInputElement | null>(null);
 const transcriptPanel = ref<InstanceType<typeof TranscriptPanel> | null>(null);
 const video = ref<HTMLVideoElement | null>(null);
-const importedCues = new Map<string, Cue[]>();
+const importedCues = shallowReactive(new Map<string, Cue[]>());
 const localUrls: string[] = [];
 const localIds = new Set<string>();
 const savedOffset = readStored('offset', 0);
@@ -108,15 +106,32 @@ let subtitleRequest: AbortController | null = null;
 let libraryRequest: AbortController | null = null;
 let disposed = false;
 
-function statusLabel(episode: Episode): MessageKey {
-  if (!episode.videoAvailable) return 'videoMissing';
-  if (importedCues.has(episode.id)) return 'subtitleReady';
-  return episode.subtitleStatus === 'ready'
-    ? 'subtitleReady'
-    : episode.subtitleStatus === 'processing'
-      ? 'processing'
-      : 'subtitleMissing';
+function percent(position: number, length: number) {
+  if (!Number.isFinite(position) || !Number.isFinite(length) || length <= 0) return 0;
+  return Math.min(100, Math.max(0, Math.floor((position / length) * 100)));
 }
+
+const playbackPercent = computed(() => percent(time.value, duration.value));
+// Read saved positions on episode changes, never on playback ticks.
+const libraryEntries = computed(() =>
+  episodes.value.map((episode) => {
+    const saved =
+      episode.id === activeId.value
+        ? null
+        : readStored<{ time: number; duration: number } | null>('progress:' + episode.id, null);
+    return {
+      episode,
+      progress: saved ? percent(saved.time, saved.duration) : 0,
+      hasSubtitles: importedCues.has(episode.id) || episode.subtitleStatus === 'ready',
+    };
+  }),
+);
+const collectionName = computed(() => {
+  const name = episodes.value[0]?.collection[locale.value];
+  return name && episodes.value.every((entry) => entry.collection[locale.value] === name)
+    ? name
+    : t('library');
+});
 
 async function loadSubtitles(episode: Episode) {
   subtitleRequest?.abort();
@@ -289,14 +304,18 @@ watch(
   locale,
   (value) => {
     document.documentElement.lang = value === 'zh' ? 'zh-CN' : 'en';
-    document.title = `${message(value, 'brand')} · ${active.value?.title[value] || 'Listening Studio'}`;
     writeStored('locale', value);
   },
   { immediate: true },
 );
-watch(active, (value) => {
-  document.title = `${t('brand')} · ${value?.title[locale.value] || 'Listening Studio'}`;
-});
+watch(
+  [active, locale],
+  ([episode, language]) => {
+    const title = episode?.title[language] || (language === 'zh' ? t('brand') : '');
+    document.title = title ? 'Listening Studio · ' + title : 'Listening Studio';
+  },
+  { immediate: true },
+);
 watch(
   themeMode,
   (value) => {
@@ -304,7 +323,7 @@ watch(
     document.documentElement.dataset.theme = value;
     document
       .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', value === 'dark' ? '#002b36' : '#f5eedb');
+      ?.setAttribute('content', value === 'dark' ? '#0c2027' : '#e1f2ef');
     writeStored('theme', value);
   },
   { immediate: true },
@@ -347,13 +366,19 @@ onBeforeUnmount(() => {
       :style="shellStyle"
     >
       <aside id="library-panel" class="library-panel" :aria-label="t('library')">
-        <a class="brand" href="#" @click.prevent="followCurrent">
-          <span class="brand-mark"><AudioLines :size="25" :stroke-width="1.7" /></span>
-          <span class="brand-name">
-            {{ t('brand') }}
-            <span v-if="locale === 'zh'" class="brand-english">LISTENING STUDIO</span>
+        <a class="brand" href="#" :title="t('backToCurrent')" @click.prevent="followCurrent">
+          <img src="/favicon.svg" width="38" height="38" alt="" />
+          <span>
+            Listening Studio
+            <small v-if="locale === 'zh'">{{ t('brand') }}</small>
           </span>
         </a>
+        <div class="collection-art">
+          <strong>{{ collectionName }}</strong>
+          <small>
+            {{ episodes.length }} {{ t(episodes.length === 1 ? 'singleVideo' : 'episodes') }}
+          </small>
+        </div>
         <div class="library-heading">
           <span>{{ t('localLibrary') }}</span>
           <v-btn
@@ -367,35 +392,25 @@ onBeforeUnmount(() => {
             <RefreshCw :size="16" />
           </v-btn>
         </div>
-        <div class="collection-art">
-          <Leaf :size="36" :stroke-width="1" />
-          <span>{{ active?.collection[locale] || t('library') }}</span>
-          <small>{{ String(episodes.length).padStart(2, '0') }} {{ t('episodes') }}</small>
-        </div>
-        <nav class="episode-list" :aria-label="t('chooseEpisode')">
-          <button
-            v-for="(episode, index) in episodes"
-            :key="episode.id"
-            class="episode-button"
-            :class="{ selected: episode.id === activeId }"
-            :aria-current="episode.id === activeId ? 'true' : undefined"
-            @click="selectEpisode(episode)"
-          >
-            <span class="episode-number">
-              <AudioLines v-if="episode.id === activeId && !paused" :size="17" />
-              <span v-else>{{ String(index + 1).padStart(2, '0') }}</span>
-            </span>
-            <span class="episode-info">
-              <strong>{{ episode.title[locale] }}</strong>
-              <small :class="{ ready: episode.subtitleStatus === 'ready' }">
-                <span v-if="episode.subtitleStatus === 'ready'" class="status-dot"></span>
-                {{ t(statusLabel(episode)) }}
-              </small>
-            </span>
-            <ChevronRight v-if="episode.id === activeId" :size="16" />
-          </button>
-        </nav>
+        <EpisodeList
+          :entries="libraryEntries"
+          :active-id="activeId"
+          :progress="playbackPercent"
+          :paused="paused"
+          :locale="locale"
+          @select="selectEpisode"
+        />
         <div class="library-bottom">
+          <v-btn
+            variant="text"
+            block
+            class="open-video-button"
+            :title="t('importHint')"
+            @click="videoInput?.click()"
+          >
+            <FolderOpen :size="17" />
+            {{ t('importVideo') }}
+          </v-btn>
           <nav class="sidebar-actions" :aria-label="t('menu')">
             <v-btn
               variant="text"
@@ -427,16 +442,6 @@ onBeforeUnmount(() => {
               <Settings2 :size="20" />
             </v-btn>
           </nav>
-          <v-btn variant="outlined" block class="open-video-button" @click="videoInput?.click()">
-            <FolderOpen :size="17" />
-            {{ t('importVideo') }}
-          </v-btn>
-          <p>{{ t('importHint') }}</p>
-          <div class="local-badge">
-            <Wifi :size="14" />
-            <span>{{ t('local') }}</span>
-            <span class="status-dot"></span>
-          </div>
         </div>
       </aside>
 
@@ -482,23 +487,19 @@ onBeforeUnmount(() => {
             <PanelLeftClose v-else :size="20" />
           </v-btn>
           <div class="episode-heading">
-            <div class="eyebrow">
-              <Headphones :size="13" />
-              {{ t('listening') }}
-              <span class="eyebrow-divider">/</span>
-              {{ active?.collection[locale] || t('library') }}
-            </div>
-            <h1>
-              <span class="title-index">{{ String(activeOrder).padStart(2, '0') }}</span>
+            <span v-if="active" class="title-index">
+              EP {{ String(activeOrder).padStart(2, '0') }}
+            </span>
+            <h1 :title="active?.title[locale]">
               {{ active?.title[locale] || t('firstVideo') }}
-              <span v-if="active && locale === 'zh'" class="title-translation">
-                {{ active.title.en }}
-              </span>
             </h1>
-          </div>
-          <div class="lesson-badge">
-            <BookOpen :size="16" />
-            <span>{{ t('nowPlaying') }}</span>
+            <span
+              v-if="active && locale === 'zh' && active.title.en !== active.title.zh"
+              lang="en"
+              class="title-translation"
+            >
+              {{ active.title.en }}
+            </span>
           </div>
           <v-btn
             variant="text"
@@ -545,7 +546,7 @@ onBeforeUnmount(() => {
             <Video :size="16" />
             {{ t('video') }}
           </span>
-          <span class="video-secondary-label">{{ t('nowPlaying') }}</span>
+          <span v-if="duration" class="video-length">{{ formatTime(duration) }}</span>
         </div>
         <!-- Keep one media element mounted so collapsing the picture preserves audio and position. -->
         <div class="video-frame">
@@ -582,13 +583,47 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="video-details">
-          <span class="eyebrow">{{ active?.collection[locale] || t('library') }}</span>
-          <h2>{{ active?.title[locale] || t('firstVideo') }}</h2>
           <p v-if="active?.description[locale]">{{ active.description[locale] }}</p>
-          <div class="listening-note">
-            <Headphones :size="20" :stroke-width="1.5" />
-            <p>{{ t('listenFirst') }}</p>
-          </div>
+          <section v-if="active" class="lesson-progress">
+            <h2>
+              <ChartNoAxesColumn :size="17" />
+              {{ t('progress') }}
+            </h2>
+            <div class="progress-summary">
+              <strong>{{ duration ? playbackPercent + '%' : '—' }}</strong>
+              <span>{{ formatTime(time) }} / {{ formatTime(duration) }}</span>
+            </div>
+            <progress :value="playbackPercent" max="100" :aria-label="t('seek')"></progress>
+            <div v-if="cues.length" class="line-position">
+              <span>{{ t('transcript') }}</span>
+              <span>{{ anchorIndex + 1 }} / {{ cues.length }}</span>
+            </div>
+          </section>
+          <section class="quick-actions">
+            <h2>
+              <Keyboard :size="17" />
+              {{ t('shortcuts') }}
+            </h2>
+            <button :disabled="!duration" @click="player.seek(time - 5)">
+              <RotateCcw :size="15" />
+              {{ t('rewind') }}
+              <kbd>←</kbd>
+            </button>
+            <button :disabled="!duration" @click="player.seek(time + 5)">
+              <RotateCw :size="15" />
+              {{ t('forward') }}
+              <kbd>→</kbd>
+            </button>
+            <button
+              :disabled="!duration || !cues.length"
+              :aria-pressed="!!loopCue"
+              @click="player.toggleLoop"
+            >
+              <Repeat1 :size="16" />
+              {{ t('loop') }}
+              <kbd>L</kbd>
+            </button>
+          </section>
         </div>
       </aside>
 
@@ -597,6 +632,7 @@ onBeforeUnmount(() => {
           <span class="progress-time">{{ formatTime(time) }}</span>
           <input
             class="seek-slider"
+            :style="{ '--played': duration ? (time / duration) * 100 + '%' : '0%' }"
             type="range"
             min="0"
             :max="duration || 0"
@@ -610,6 +646,31 @@ onBeforeUnmount(() => {
           <span class="progress-time">{{ formatTime(duration) }}</span>
         </div>
         <div class="player-toolbar">
+          <v-menu>
+            <template #activator="{ props }">
+              <v-btn
+                v-bind="props"
+                variant="text"
+                class="speed-button"
+                :aria-label="t('speed') + ' ' + rate + '×'"
+              >
+                {{ rate }}×
+                <ChevronDown :size="14" />
+              </v-btn>
+            </template>
+            <v-list density="compact" class="studio-menu">
+              <v-list-item
+                v-for="speed in rates"
+                :key="speed"
+                :active="rate === speed"
+                @click="rate = speed"
+              >
+                <template #title>
+                  <span>{{ speed }}× {{ speed === 1 ? t('normal') : '' }}</span>
+                </template>
+              </v-list-item>
+            </v-list>
+          </v-menu>
           <div class="transport">
             <v-btn
               variant="text"
@@ -643,43 +704,21 @@ onBeforeUnmount(() => {
               <SkipForward :size="18" />
             </v-btn>
           </div>
-          <div class="practice-controls">
-            <v-menu>
-              <template #activator="{ props }">
-                <v-btn v-bind="props" variant="text" class="speed-button" :aria-label="t('speed')">
-                  {{ rate }}×
-                  <ChevronDown :size="14" />
-                </v-btn>
-              </template>
-              <v-list density="compact" class="studio-menu">
-                <v-list-item
-                  v-for="speed in rates"
-                  :key="speed"
-                  :active="rate === speed"
-                  @click="rate = speed"
-                >
-                  <template #title>
-                    <span>{{ speed }}× {{ speed === 1 ? t('normal') : '' }}</span>
-                  </template>
-                </v-list-item>
-              </v-list>
-            </v-menu>
-            <v-btn
-              :variant="loopCue ? 'tonal' : 'text'"
-              :color="loopCue ? 'primary' : undefined"
-              class="loop-button"
-              :disabled="!cues.length || !duration"
-              :aria-pressed="!!loopCue"
-              :aria-label="t('loop')"
-              :title="t('loop') + ' · L'"
-              @click="player.toggleLoop"
-            >
-              <Repeat1 :size="18" />
-              <span>{{ t(loopCue ? 'looping' : 'loop') }}</span>
-            </v-btn>
-          </div>
-        </div>
 
+          <v-btn
+            :variant="loopCue ? 'tonal' : 'text'"
+            :color="loopCue ? 'primary' : undefined"
+            class="loop-button"
+            :disabled="!cues.length || !duration"
+            :aria-pressed="!!loopCue"
+            :aria-label="t('loop')"
+            :title="t('loop') + ' · L'"
+            @click="player.toggleLoop"
+          >
+            <Repeat1 :size="18" />
+            <span>{{ t(loopCue ? 'looping' : 'loop') }}</span>
+          </v-btn>
+        </div>
         <nav class="mobile-navigation" :aria-label="t('menu')">
           <v-btn variant="text" @click="libraryOpen = true">
             <ListVideo :size="20" />
@@ -743,22 +782,14 @@ onBeforeUnmount(() => {
             <X :size="20" />
           </v-btn>
         </div>
-        <nav class="dialog-episode-list">
-          <button
-            v-for="(episode, index) in episodes"
-            :key="episode.id"
-            class="episode-button"
-            :class="{ selected: episode.id === activeId }"
-            @click="selectEpisode(episode)"
-          >
-            <span class="episode-number">{{ String(index + 1).padStart(2, '0') }}</span>
-            <span class="episode-info">
-              <strong>{{ episode.title[locale] }}</strong>
-              <small>{{ t(statusLabel(episode)) }}</small>
-            </span>
-            <Check v-if="activeId === episode.id" :size="18" />
-          </button>
-        </nav>
+        <EpisodeList
+          :entries="libraryEntries"
+          :active-id="activeId"
+          :progress="playbackPercent"
+          :paused="paused"
+          :locale="locale"
+          @select="selectEpisode"
+        />
         <div class="dialog-actions">
           <v-btn variant="text" :loading="libraryLoading" @click="refreshLibrary">
             <RefreshCw :size="16" />

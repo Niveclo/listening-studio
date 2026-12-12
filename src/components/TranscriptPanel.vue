@@ -36,6 +36,7 @@ const emit = defineEmits<{ jump: [cue: Cue]; import: []; refresh: []; lookup: [w
 const subtitleMode = defineModel<SubtitleMode>('subtitleMode', { required: true });
 const query = ref('');
 const following = ref(true);
+const autoFollow = computed(() => following.value && !query.value.trim());
 const transcript = ref<HTMLElement | null>(null);
 const wordSelection = useWordSelection(transcript, (word) => emit('lookup', word), pauseFollowing);
 let resizeObserver: ResizeObserver | null = null;
@@ -91,7 +92,7 @@ function onTranscriptKey(event: KeyboardEvent) {
 watch(
   () => props.activeIndex,
   async () => {
-    if (following.value && !query.value) {
+    if (autoFollow.value) {
       await nextTick();
       scrollToCurrent();
     }
@@ -108,14 +109,19 @@ watch(
     scrollToCurrent('instant');
   },
 );
+watch(query, async (value) => {
+  await nextTick();
+  if (autoFollow.value) scrollToCurrent('instant');
+  else if (value.trim() && transcript.value) transcript.value.scrollTop = 0;
+});
 watch(subtitleMode, async () => {
   wordSelection.reset();
   await nextTick();
-  if (following.value) scrollToCurrent('instant');
+  if (autoFollow.value) scrollToCurrent('instant');
 });
 onMounted(() => {
   resizeObserver = new ResizeObserver(() => {
-    if (following.value && !query.value) scrollToCurrent('instant');
+    if (autoFollow.value) scrollToCurrent('instant');
   });
   if (transcript.value) resizeObserver.observe(transcript.value);
 });
@@ -126,7 +132,33 @@ defineExpose({ followCurrent });
 <template>
   <section class="transcript-card" :aria-label="t('transcript')">
     <div class="transcript-top">
-      <div class="transcript-title">
+      <template v-if="cues.length && subtitleMode !== 'hidden'">
+        <label class="search-field">
+          <Search :size="17" />
+          <input
+            v-model="query"
+            :aria-label="t('search')"
+            :placeholder="t('search')"
+            type="search"
+          />
+          <button v-if="query" :aria-label="t('clearSearch')" @click="query = ''">
+            <X :size="15" />
+          </button>
+        </label>
+        <button
+          class="follow-toggle"
+          :class="{ enabled: autoFollow }"
+          :aria-label="t('follow')"
+          :title="t(autoFollow ? 'follow' : 'backToCurrent')"
+          :aria-pressed="autoFollow"
+          @click="autoFollow ? (following = false) : followCurrent()"
+        >
+          <span class="toggle-track"><span></span></span>
+          <span class="follow-label">{{ t(autoFollow ? 'follow' : 'followOff') }}</span>
+          <span class="follow-short">{{ t('followShort') }}</span>
+        </button>
+      </template>
+      <div v-else class="transcript-title">
         <span class="transcript-icon"><FileText :size="19" /></span>
         <h2>{{ t('transcript') }}</h2>
         <span class="cue-count">{{ cues.length }} {{ t('lines') }}</span>
@@ -134,14 +166,13 @@ defineExpose({ followCurrent });
       <div class="transcript-actions">
         <v-btn
           variant="text"
-          class="import-button"
+          class="icon-button import-button"
           :disabled="!canImport"
           :aria-label="t('importSubtitle')"
           :title="t('importSubtitle')"
           @click="emit('import')"
         >
-          <ArrowDownToLine :size="16" />
-          <span>{{ t('importSubtitle') }}</span>
+          <ArrowDownToLine :size="18" />
         </v-btn>
         <v-menu>
           <template #activator="{ props: menuProps }">
@@ -163,24 +194,6 @@ defineExpose({ followCurrent });
           </v-list>
         </v-menu>
       </div>
-    </div>
-    <div v-if="cues.length && subtitleMode !== 'hidden'" class="transcript-tools">
-      <label class="search-field">
-        <Search :size="17" />
-        <input v-model="query" :aria-label="t('search')" :placeholder="t('search')" type="search" />
-        <button v-if="query" :aria-label="t('clearSearch')" @click="query = ''">
-          <X :size="15" />
-        </button>
-      </label>
-      <button
-        class="follow-toggle"
-        :class="{ enabled: following }"
-        :aria-pressed="following"
-        @click="following ? (following = false) : followCurrent()"
-      >
-        <span class="toggle-track"><span></span></span>
-        <span>{{ t(following ? 'follow' : 'followOff') }}</span>
-      </button>
     </div>
     <div
       ref="transcript"
@@ -281,14 +294,17 @@ defineExpose({ followCurrent });
         </li>
       </ol>
     </div>
-    <div class="transcript-footer">
+    <div v-if="cues.length && subtitleMode !== 'hidden'" class="transcript-footer">
       <span>
-        <span class="footer-dot"></span>
+        <span class="cue-count">
+          <FileText :size="14" />
+          {{ query ? filteredCues.length : cues.length }} {{ t(query ? 'result' : 'lines') }}
+        </span>
         <span :title="t('dictionaryHint')">
-          {{ query ? `${filteredCues.length} ${t('result')}` : t('dictionaryHint') }}
+          {{ t('dictionaryHint') }}
         </span>
       </span>
-      <button v-if="cues.length && !following" class="back-to-current" @click="followCurrent">
+      <button v-if="!autoFollow" class="back-to-current" @click="followCurrent">
         <ChevronLeft :size="13" />
         {{ t('backToCurrent') }}
       </button>

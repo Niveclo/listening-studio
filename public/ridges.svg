@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 280" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="mist" x2="0" y2="1">
+      <stop stop-color="#669999"/>
+      <stop offset="1" stop-color="#d1eee1"/>
+    </linearGradient>
+    <linearGradient id="slope" x2=".25" y2="1">
+      <stop stop-color="#1a6769"/>
+      <stop offset=".9" stop-color="#94cec1"/>
+    </linearGradient>
+    <linearGradient id="forest" x2=".2" y2="1">
+      <stop stop-color="#054b51"/>
+      <stop offset="1" stop-color="#328d85"/>
+    </linearGradient>
+    <path id="fir" d="M0 0l-3 10 1-1-4 9 2-1-4 10 3-2-5 11 9-2v5h2v-5l9 2-5-11 3 2-4-10 2 1-4-9 1 1z"/>
+    <g id="grove">
+      <use href="#fir" transform="translate(0 16) scale(.7)"/>
+      <use href="#fir" transform="translate(9 7) scale(.93)"/>
+      <use href="#fir" transform="translate(19 10) scale(.82)"/>
+      <use href="#fir" transform="translate(27 2) scale(1.12)"/>
+      <use href="#fir" transform="translate(35 20) scale(.65)"/>
+      <use href="#fir" transform="translate(43 10) scale(.9)"/>
+      <use href="#fir" transform="translate(52 16) scale(.7)"/>
+    </g>
+    <g id="ridge">
+      <use href="#grove"/>
+      <use href="#grove" transform="translate(57 5) scale(.9)"/>
+      <use href="#grove" transform="translate(108 14) scale(.72)"/>
+      <use href="#grove" transform="translate(148 20) scale(.6)"/>
+      <use href="#grove" transform="translate(181 26) scale(.42)"/>
+    </g>
+  </defs>
+  <path fill="url(#mist)" d="M0 85l51-12 67 32 17-3 55 14 19-5 27-16 14 1 39-19 18 3 42 27 15 1 27 12 44-15 37-29 9 2 34-20 16 7 25-3 44-29v247H0z"/>
+  <path fill="url(#slope)" d="M600 73l-49 13-9 9-28 5-60 38-15 1-72 26-50 5-66 31-251 4v75h600z"/>
+  <path fill="url(#slope)" d="M0 67l27 13 35 32 28 7 18 13 41 9 43 25 35 5 67 32 105 21 69 56H0z"/>
+  <g fill="url(#forest)">
+    <use href="#ridge" transform="translate(0 92) rotate(18)"/>
+    <use href="#ridge" transform="translate(184 173) rotate(12) scale(.6)"/>
+    <path d="M0 127q45 10 120 42t128 36l134 57 66 18H0z"/>
+  </g>
+  <g fill="#176460">
+    <use href="#ridge" transform="translate(600 106) scale(-1.25 1.25) rotate(16)"/>
+    <use href="#ridge" transform="translate(364 196) scale(-.78 .78) rotate(14)"/>
+    <path d="M600 146q-52 7-104 32t-137 44L142 280h458z"/>
+  </g>
+  <g fill="#09474c">
+    <use href="#ridge" transform="translate(0 152) rotate(14) scale(1.6)"/>
+    <use href="#ridge" transform="translate(600 151) scale(-1.75 1.75) rotate(13)"/>
+    <path d="M0 208l216 48 129 20 133-30 122-37v71H0z"/>
+  </g>
+</svg>
