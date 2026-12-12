@@ -13,6 +13,9 @@ export function usePlayer(
   const time = ref(0);
   const duration = ref(0);
   const paused = ref(true);
+  const volume = ref(1);
+  const muted = ref(false);
+  let lastVolume = 1;
   const loopCue = ref<Cue | null>(null);
   const initialRate = readStored('rate', 1);
   const rate = ref([0.5, 0.75, 0.9, 1, 1.25, 1.5, 1.75, 2].includes(initialRate) ? initialRate : 1);
@@ -106,6 +109,30 @@ export function usePlayer(
     if (!video.value) return;
     if (video.value.paused) void play();
     else video.value.pause();
+  }
+
+  function onVolumeChange() {
+    const element = video.value;
+    if (!element) return;
+    volume.value = element.volume;
+    muted.value = element.muted;
+    if (element.volume > 0) lastVolume = element.volume;
+  }
+
+  function setVolume(value: number) {
+    const element = video.value;
+    if (!element || !Number.isFinite(value)) return;
+    element.volume = Math.max(0, Math.min(1, value));
+    element.muted = element.volume === 0;
+    onVolumeChange();
+  }
+
+  function toggleMute() {
+    const element = video.value;
+    if (!element) return;
+    if (element.volume === 0) return setVolume(lastVolume);
+    element.muted = !element.muted;
+    onVolumeChange();
   }
 
   function seek(value: number) {
@@ -204,6 +231,11 @@ export function usePlayer(
     time,
     duration,
     paused,
+    volume,
+    muted,
+    onVolumeChange,
+    setVolume,
+    toggleMute,
     rate,
     loopCue,
     anchorIndex,

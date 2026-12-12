@@ -25,7 +25,9 @@ import {
   Sun,
   Video,
   VideoOff,
+  Volume1,
   Volume2,
+  VolumeX,
   X,
 } from '@lucide/vue';
 import type { Cue, Episode, Locale, SubtitleMode, ThemeMode } from './types';
@@ -100,7 +102,12 @@ const offset = ref(
 const player = usePlayer(video, cues, activeId, offset, () => {
   toastKey.value = 'playbackError';
 });
-const { time, duration, paused, rate, loopCue, activeIndex, anchorIndex } = player;
+const { time, duration, paused, volume, muted, rate, loopCue, activeIndex, anchorIndex } = player;
+const silent = computed(() => muted.value || volume.value === 0);
+const volumePercent = computed(() => (silent.value ? 0 : Math.round(volume.value * 100)));
+const volumeIcon = computed(() =>
+  silent.value ? VolumeX : volume.value < 0.5 ? Volume1 : Volume2,
+);
 const rates = [0.5, 0.75, 0.9, 1, 1.25, 1.5, 1.75, 2];
 let subtitleRequest: AbortController | null = null;
 let libraryRequest: AbortController | null = null;
@@ -556,6 +563,8 @@ onBeforeUnmount(() => {
             ref="video"
             :src="active.videoUrl"
             :poster="active.poster || undefined"
+            :volume="volume"
+            :muted="muted"
             controls
             playsinline
             preload="metadata"
@@ -568,6 +577,7 @@ onBeforeUnmount(() => {
             @ended="player.onEnded"
             @error="videoFailed = true"
             @ratechange="rate = video?.playbackRate || 1"
+            @volumechange="player.onVolumeChange"
           ></video>
           <div
             v-if="videoFailed || !active?.videoAvailable"
@@ -705,19 +715,66 @@ onBeforeUnmount(() => {
             </v-btn>
           </div>
 
-          <v-btn
-            :variant="loopCue ? 'tonal' : 'text'"
-            :color="loopCue ? 'primary' : undefined"
-            class="loop-button"
-            :disabled="!cues.length || !duration"
-            :aria-pressed="!!loopCue"
-            :aria-label="t('loop')"
-            :title="t('loop') + ' · L'"
-            @click="player.toggleLoop"
-          >
-            <Repeat1 :size="18" />
-            <span>{{ t(loopCue ? 'looping' : 'loop') }}</span>
-          </v-btn>
+          <div class="playback-options">
+            <v-btn
+              :variant="loopCue ? 'tonal' : 'text'"
+              :color="loopCue ? 'primary' : undefined"
+              class="loop-button"
+              :disabled="!cues.length || !duration"
+              :aria-pressed="!!loopCue"
+              :aria-label="t('loop')"
+              :title="t('loop') + ' · L'"
+              @click="player.toggleLoop"
+            >
+              <Repeat1 :size="18" />
+              <span>{{ t(loopCue ? 'looping' : 'loop') }}</span>
+            </v-btn>
+            <v-menu
+              location="top end"
+              :offset="10"
+              :close-on-content-click="false"
+              :disabled="!video"
+            >
+              <template #activator="{ props }">
+                <v-btn
+                  v-bind="props"
+                  variant="text"
+                  class="icon-button"
+                  :disabled="!video"
+                  :aria-label="t('volume') + ' ' + volumePercent + '%'"
+                  :title="t('volume') + ' ' + volumePercent + '%'"
+                >
+                  <component :is="volumeIcon" :size="20" />
+                </v-btn>
+              </template>
+              <div class="studio-menu volume-panel" role="group" :aria-label="t('volume')">
+                <v-btn
+                  variant="text"
+                  class="icon-button"
+                  :aria-label="t(silent ? 'unmute' : 'mute')"
+                  :title="t(silent ? 'unmute' : 'mute')"
+                  @keydown.enter.stop
+                  @click="player.toggleMute"
+                >
+                  <component :is="volumeIcon" :size="19" />
+                </v-btn>
+                <input
+                  id="playback-volume"
+                  class="seek-slider"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="1"
+                  :value="volumePercent"
+                  :style="{ '--played': volumePercent + '%' }"
+                  :aria-label="t('volume')"
+                  :aria-valuetext="volumePercent + '%'"
+                  @input="player.setVolume(($event.target as HTMLInputElement).valueAsNumber / 100)"
+                />
+                <output for="playback-volume">{{ volumePercent }}%</output>
+              </div>
+            </v-menu>
+          </div>
         </div>
         <nav class="mobile-navigation" :aria-label="t('menu')">
           <v-btn variant="text" @click="libraryOpen = true">
